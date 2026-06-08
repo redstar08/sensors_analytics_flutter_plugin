@@ -67,10 +67,24 @@ class _MyAppState extends State<MyApp> {
           'current_platform': Platform.operatingSystem,
           'global_properties': 'Flutter 全局属性'
         },
+        // DeepLink / 再营销配置（新增能力）
+        deepLink: SADeepLinkConfig(
+          enableSaveDeepLinkInfo: true,
+          sourceChannels: ['demo_channel'],
+          enableAutoAddChannelCallbackEvent: true,
+        ),
         autoTrackConfig: SAAutoTrackConfig(pageConfigs: [
           SAAutoTrackPageConfig<Home>(
               title: '首页', screenName: '首页', properties: {'page': 'home'}),
         ]));
+
+    // 注册 DeepLink 完成回调（新增能力）
+    SensorsAnalyticsFlutterPlugin.setDeepLinkCompletion((obj) {
+      print(
+          '[DeepLink] success=${obj.success}, params=${obj.params}, adChannels=${obj.adChannels}, appAwakePassedTime=${obj.appAwakePassedTime}, customParams=${obj.customParams}');
+      // 返回 true 表示页面跳转已成功处理
+      return true;
+    });
   }
 
   // Platform messages are asynchronous, so we initialize in an async method.

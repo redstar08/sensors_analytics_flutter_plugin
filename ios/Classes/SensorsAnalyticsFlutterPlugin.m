@@ -24,8 +24,16 @@
 
 #if __has_include(<SensorsAnalyticsSDK/SensorsAnalyticsSDK.h>)
 #import <SensorsAnalyticsSDK/SensorsAnalyticsSDK.h>
+#import <SensorsAnalyticsSDK/SensorsAnalyticsSDK+DeepLink.h>
+#import <SensorsAnalyticsSDK/SensorsAnalyticsSDK+SAChannelMatch.h>
+#import <SensorsAnalyticsSDK/SAAdvertisingConfig.h>
+#import <SensorsAnalyticsSDK/SASlinkCreator.h>
 #else
 #import "SensorsAnalyticsSDK.h"
+#import "SensorsAnalyticsSDK+DeepLink.h"
+#import "SensorsAnalyticsSDK+SAChannelMatch.h"
+#import "SAAdvertisingConfig.h"
+#import "SASlinkCreator.h"
 #endif
 
 static NSString* const SensorsAnalyticsFlutterPluginMethodTrack = @"track";
@@ -377,9 +385,141 @@ static NSString* const SensorsAnalyticsPropertyReferrer = @"$referrer";
         argumentSetNSNullToNil(&autoTrackEventType);
         BOOL ignored = [self isAutoTrackEventTypeIgnored:autoTrackEventType.integerValue];
         result([NSNumber numberWithBool:ignored]);
+    } else if ([method isEqualToString:@"trackDeepLinkLaunch"]){
+        NSString *url = arguments[0];
+        argumentSetNSNullToNil(&url);
+        [self trackDeepLinkLaunch:url];
+        result(nil);
+    } else if ([method isEqualToString:@"requestDeferredDeepLink"]){
+        NSDictionary *properties = arguments[0];
+        argumentSetNSNullToNil(&properties);
+        [self requestDeferredDeepLink:properties];
+        result(nil);
+    } else if ([method isEqualToString:@"setDeepLinkCompletion"]){
+        [self setDeepLinkCompletion];
+        result(nil);
+    } else if ([method isEqualToString:@"trackChannelEvent"]){
+        NSString *event = arguments[0];
+        argumentSetNSNullToNil(&event);
+        NSDictionary *properties = arguments[1];
+        argumentSetNSNullToNil(&properties);
+        [self trackChannelEvent:event properties:properties];
+        result(nil);
+    } else if ([method isEqualToString:@"createSLink"]){
+        NSDictionary *params = arguments[0];
+        argumentSetNSNullToNil(&params);
+        [self createSLink:params result:result];
     } else {
         result(FlutterMethodNotImplemented);
     }
+}
+
+#pragma mark - ChannelEvent & SLink
+
+- (void)trackChannelEvent:(NSString *)event properties:(NSDictionary *)properties {
+    if (![event isKindOfClass:NSString.class]) {
+        return;
+    }
+    [[SensorsAnalyticsSDK sharedInstance] trackChannelEvent:event properties:properties];
+}
+
+- (void)createSLink:(NSDictionary *)params result:(FlutterResult)result {
+    if (![params isKindOfClass:NSDictionary.class]) {
+        result(nil);
+        return;
+    }
+    NSString *templateID = params[@"templateId"];
+    NSString *channelName = params[@"channelName"];
+    NSString *commonRedirectURI = params[@"commonRedirectURI"];
+    NSString *accessToken = params[@"accessToken"];
+    if (![templateID isKindOfClass:NSString.class] || ![channelName isKindOfClass:NSString.class] || ![commonRedirectURI isKindOfClass:NSString.class] || ![accessToken isKindOfClass:NSString.class]) {
+        result(nil);
+        return;
+    }
+    SASlinkCreator *creator = [[SASlinkCreator alloc] initWithTemplateID:templateID channelName:channelName commonRedirectURI:commonRedirectURI accessToken:accessToken];
+    if ([params[@"name"] isKindOfClass:NSString.class]) {
+        creator.name = params[@"name"];
+    }
+    if ([params[@"uriSchemeSuffix"] isKindOfClass:NSString.class]) {
+        creator.uriSchemeSuffix = params[@"uriSchemeSuffix"];
+    }
+    if ([params[@"redirectURLOnOtherDevice"] isKindOfClass:NSString.class]) {
+        creator.redirectURLOnOtherDevice = params[@"redirectURLOnOtherDevice"];
+    }
+    if ([params[@"routeParam"] isKindOfClass:NSString.class]) {
+        creator.routeParam = params[@"routeParam"];
+    }
+    if ([params[@"customParams"] isKindOfClass:NSDictionary.class]) {
+        creator.customParams = params[@"customParams"];
+    }
+    if ([params[@"landingPageType"] isKindOfClass:NSNumber.class]) {
+        creator.landingPageType = [params[@"landingPageType"] unsignedIntegerValue];
+    }
+    NSDictionary *utm = params[@"utmProperties"];
+    if ([utm isKindOfClass:NSDictionary.class]) {
+        SATUTMProperties *utmProperties = [[SATUTMProperties alloc] init];
+        utmProperties.source = utm[@"source"];
+        utmProperties.medium = utm[@"medium"];
+        utmProperties.campaign = utm[@"campaign"];
+        utmProperties.term = utm[@"term"];
+        utmProperties.content = utm[@"content"];
+        creator.utmProperties = utmProperties;
+    }
+    [creator createSlinkWithCompletion:^(SASlinkResponse *response) {
+        NSMutableDictionary *info = [NSMutableDictionary dictionary];
+        info[@"statusCode"] = @(response.statusCode);
+        info[@"message"] = response.message;
+        info[@"slink"] = response.slink;
+        info[@"slinkID"] = response.slinkID;
+        info[@"commonRedirectURI"] = response.commonRedirectURI;
+        if (NSThread.isMainThread) {
+            result([info copy]);
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                result([info copy]);
+            });
+        }
+    }];
+}
+
+#pragma mark - DeepLink
+
+- (void)trackDeepLinkLaunch:(NSString *)url {
+    if (![url isKindOfClass:NSString.class]) {
+        return;
+    }
+    [[SensorsAnalyticsSDK sharedInstance] trackDeepLinkLaunchWithURL:url];
+}
+
+- (void)requestDeferredDeepLink:(NSDictionary *)properties {
+    NSDictionary *params = [properties isKindOfClass:NSDictionary.class] ? properties : @{};
+    [[SensorsAnalyticsSDK sharedInstance] requestDeferredDeepLink:params];
+}
+
+- (void)setDeepLinkCompletion {
+    __weak typeof(self) weakSelf = self;
+    [[SensorsAnalyticsSDK sharedInstance] setDeepLinkCompletion:^BOOL(SADeepLinkObject * _Nullable obj) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return YES;
+        }
+        NSMutableDictionary *info = [NSMutableDictionary dictionary];
+        info[@"params"] = obj.params;
+        info[@"adChannels"] = obj.adChannels;
+        info[@"success"] = @(obj.success);
+        info[@"appAwakePassedTime"] = @(obj.appAwakePassedTime);
+        info[@"customParams"] = obj.customParams;
+        // 异步回调到 Flutter；block 需同步返回 BOOL，故 fire-and-forget 后返回 YES（已处理）。
+        FlutterMethodChannel *methodChannel = [FlutterMethodChannel methodChannelWithName:@"sensors_analytics_flutter_plugin" binaryMessenger:[strongSelf.registrar messenger]];
+        if (NSThread.isMainThread) {
+            [methodChannel invokeMethod:@"onDeepLinkComplete" arguments:[info copy]];
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [methodChannel invokeMethod:@"onDeepLinkComplete" arguments:[info copy]];
+            });
+        }
+        return YES;
+    }];
 }
 
 /// 动态调用 SA 接口
@@ -695,6 +835,47 @@ static NSString* const SensorsAnalyticsPropertyReferrer = @"$referrer";
     if ([properties isKindOfClass:NSDictionary.class]) {
         SAFlutterGlobalPropertyPlugin *propertyPlugin = [[SAFlutterGlobalPropertyPlugin alloc] initWithGlobleProperties:properties];
         [options registerPropertyPlugin:propertyPlugin];
+    }
+
+    // DeepLink / 再营销配置
+    NSDictionary *deepLink = config[@"deepLink"];
+    if ([deepLink isKindOfClass:NSDictionary.class]) {
+        NSNumber *enableSaveDeepLinkInfo = deepLink[@"enableSaveDeepLinkInfo"];
+        if ([enableSaveDeepLinkInfo isKindOfClass:NSNumber.class]) {
+            options.enableSaveDeepLinkInfo = [enableSaveDeepLinkInfo boolValue];
+        }
+        NSArray *sourceChannels = deepLink[@"sourceChannels"];
+        if ([sourceChannels isKindOfClass:NSArray.class]) {
+            options.sourceChannels = sourceChannels;
+        }
+        NSString *customADChannelURL = deepLink[@"customADChannelURL"];
+        if ([customADChannelURL isKindOfClass:NSString.class]) {
+            options.customADChannelURL = customADChannelURL;
+        }
+        NSNumber *enableAutoAddChannelCallbackEvent = deepLink[@"enableAutoAddChannelCallbackEvent"];
+        if ([enableAutoAddChannelCallbackEvent isKindOfClass:NSNumber.class]) {
+            options.enableAutoAddChannelCallbackEvent = [enableAutoAddChannelCallbackEvent boolValue];
+        }
+        NSDictionary *advertising = deepLink[@"advertising"];
+        if ([advertising isKindOfClass:NSDictionary.class]) {
+            NSString *adServerUrl = advertising[@"serverUrl"];
+            NSArray *events = advertising[@"events"];
+            if (![events isKindOfClass:NSArray.class]) {
+                events = @[];
+            }
+            if ([adServerUrl isKindOfClass:NSString.class]) {
+                SAAdvertisingConfig *adConfig = [[SAAdvertisingConfig alloc] initWithServerUrl:adServerUrl events:events secretKey:nil];
+                NSNumber *enableRemarketing = advertising[@"enableRemarketing"];
+                if ([enableRemarketing isKindOfClass:NSNumber.class]) {
+                    adConfig.enableRemarketing = [enableRemarketing boolValue];
+                }
+                NSString *wakeupUrl = advertising[@"wakeupUrl"];
+                if ([wakeupUrl isKindOfClass:NSString.class]) {
+                    adConfig.wakeupUrl = wakeupUrl;
+                }
+                options.advertisingConfig = adConfig;
+            }
+        }
     }
 
     if (NSThread.isMainThread) {

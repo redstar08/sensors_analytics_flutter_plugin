@@ -1,13 +1,22 @@
 package com.sensorsdata.analytics.sensorsanalyticsflutterplugin;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 
+import com.sensorsdata.analytics.android.sdk.SAAdvertisingConfig;
 import com.sensorsdata.analytics.android.sdk.SAConfigOptions;
 import com.sensorsdata.analytics.android.sdk.SALog;
 import com.sensorsdata.analytics.android.sdk.SensorsDataAPI;
+import com.sensorsdata.analytics.android.sdk.advert.SASlinkCreator;
+import com.sensorsdata.analytics.android.sdk.advert.model.SASlinkResponse;
+import com.sensorsdata.analytics.android.sdk.advert.model.SATLandingPageType;
+import com.sensorsdata.analytics.android.sdk.advert.monitor.SensorsDataCreateSLinkCallback;
+import com.sensorsdata.analytics.android.sdk.deeplink.SADeepLinkObject;
+import com.sensorsdata.analytics.android.sdk.deeplink.SensorsDataDeferredDeepLinkCallback;
 import com.sensorsdata.analytics.android.sdk.core.mediator.Modules;
 import com.sensorsdata.analytics.android.sdk.core.mediator.SAModuleManager;
 import com.sensorsdata.analytics.android.sdk.plugin.property.SAPropertyPlugin;
@@ -206,6 +215,21 @@ public class SensorsAnalyticsFlutterPlugin implements FlutterPlugin, MethodCallH
                     break;
                 case "isAutoTrackEventTypeIgnored":
                     isAutoTrackEventTypeIgnored(list, result);
+                    break;
+                case "trackDeepLinkLaunch":
+                    trackDeepLinkLaunch(list);
+                    break;
+                case "requestDeferredDeepLink":
+                    requestDeferredDeepLink(list);
+                    break;
+                case "setDeepLinkCompletion":
+                    setDeepLinkCompletion();
+                    break;
+                case "trackChannelEvent":
+                    trackChannelEvent(list);
+                    break;
+                case "createSLink":
+                    createSLink(list, result);
                     break;
                 default:
                     result.notImplemented();
@@ -637,6 +661,45 @@ public class SensorsAnalyticsFlutterPlugin implements FlutterPlugin, MethodCallH
                     }
                 });
             }
+            // DeepLink / 再营销配置，必须在 startWithConfigOptions 之前注入
+            Object deepLink = map.get("deepLink");
+            if (deepLink instanceof Map) {
+                Map deepLinkMap = (Map) deepLink;
+                Object enableSaveDeepLinkInfo = deepLinkMap.get("enableSaveDeepLinkInfo");
+                if (enableSaveDeepLinkInfo != null) {
+                    configOptions.enableSaveDeepLinkInfo((Boolean) enableSaveDeepLinkInfo);
+                }
+                Object sourceChannels = deepLinkMap.get("sourceChannels");
+                if (sourceChannels instanceof List) {
+                    List sourceChannelList = (List) sourceChannels;
+                    configOptions.setSourceChannels((String[]) sourceChannelList.toArray(new String[0]));
+                }
+                Object customADChannelURL = deepLinkMap.get("customADChannelURL");
+                if (customADChannelURL != null) {
+                    configOptions.setCustomAdChannelUrl((String) customADChannelURL);
+                }
+                Object enableAutoAddChannelCallbackEvent = deepLinkMap.get("enableAutoAddChannelCallbackEvent");
+                if (enableAutoAddChannelCallbackEvent != null) {
+                    configOptions.enableAutoAddChannelCallbackEvent((Boolean) enableAutoAddChannelCallbackEvent);
+                }
+                Object advertising = deepLinkMap.get("advertising");
+                if (advertising instanceof Map) {
+                    Map advertisingMap = (Map) advertising;
+                    String adServerUrl = (String) advertisingMap.get("serverUrl");
+                    Object eventsObj = advertisingMap.get("events");
+                    List<String> events = eventsObj instanceof List ? (List<String>) eventsObj : new ArrayList<String>();
+                    SAAdvertisingConfig advertisingConfig = new SAAdvertisingConfig(adServerUrl, events, null);
+                    Object enableRemarketing = advertisingMap.get("enableRemarketing");
+                    if (enableRemarketing != null && (Boolean) enableRemarketing) {
+                        advertisingConfig.enableRemarketing();
+                    }
+                    Object wakeupUrl = advertisingMap.get("wakeupUrl");
+                    if (wakeupUrl != null) {
+                        advertisingConfig.setWakeupUrl((String) wakeupUrl);
+                    }
+                    configOptions.setAdvertConfig(advertisingConfig);
+                }
+            }
             SensorsDataAPI.startWithConfigOptions(mActivity, configOptions);
         } catch (Exception e) {
             SALog.printStackTrace(e);
@@ -686,6 +749,135 @@ public class SensorsAnalyticsFlutterPlugin implements FlutterPlugin, MethodCallH
         } catch (Exception e) {
             SALog.printStackTrace(e);
         }
+    }
+
+    /**
+     * 触发 $AppDeepLinkLaunch 事件
+     */
+    private void trackDeepLinkLaunch(List list) {
+        SensorsDataAPI.sharedInstance().trackDeepLinkLaunch((String) list.get(0));
+    }
+
+    /**
+     * 手动触发 Deferred DeepLink 请求
+     */
+    private void requestDeferredDeepLink(List list) {
+        SensorsDataAPI.sharedInstance().requestDeferredDeepLink(assertProperties2(list.get(0)));
+    }
+
+    /**
+     * 设置 DeepLink 完成回调，回调归因数据到 Flutter
+     */
+    private void setDeepLinkCompletion() {
+        SensorsDataAPI.sharedInstance().setDeepLinkCompletion(new SensorsDataDeferredDeepLinkCallback() {
+            @Override
+            public boolean onReceive(SADeepLinkObject obj) {
+                final Map<String, Object> info = new HashMap<>();
+                if (obj != null) {
+                    info.put("params", obj.getParams());
+                    info.put("adChannels", obj.getChannels());
+                    info.put("success", obj.isSuccess());
+                    info.put("appAwakePassedTime", obj.getAppAwakePassedTime());
+                    JSONObject customParams = obj.getCustomParams();
+                    if (customParams != null) {
+                        info.put("customParams", jsonToMap(customParams));
+                    }
+                }
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (channel != null) {
+                            channel.invokeMethod("onDeepLinkComplete", info);
+                        }
+                    }
+                });
+                return true;
+            }
+        });
+    }
+
+    /**
+     * 调用 track 接口并附加渠道信息（渠道事件）
+     */
+    private void trackChannelEvent(List list) {
+        SensorsDataAPI.sharedInstance().trackChannelEvent(assertEventName((String) list.get(0)), assertProperties2(list.get(1)));
+    }
+
+    /**
+     * 创建渠道推广短链（SLink），结果通过 result 异步返回
+     */
+    private void createSLink(List list, final Result result) {
+        Map params = (Map) list.get(0);
+        String templateId = (String) params.get("templateId");
+        String channelName = (String) params.get("channelName");
+        String commonRedirectURI = (String) params.get("commonRedirectURI");
+        String accessToken = (String) params.get("accessToken");
+        SASlinkCreator creator = new SASlinkCreator(templateId, channelName, commonRedirectURI, accessToken);
+        Object name = params.get("name");
+        if (name != null) {
+            creator.setName((String) name);
+        }
+        Object uriSchemeSuffix = params.get("uriSchemeSuffix");
+        if (uriSchemeSuffix != null) {
+            creator.setUriSchemeSuffix((String) uriSchemeSuffix);
+        }
+        Object redirectURLOnOtherDevice = params.get("redirectURLOnOtherDevice");
+        if (redirectURLOnOtherDevice != null) {
+            creator.setRedirectURLOnOtherDevice((String) redirectURLOnOtherDevice);
+        }
+        Object routeParam = params.get("routeParam");
+        if (routeParam != null) {
+            creator.setRouteParam((String) routeParam);
+        }
+        Object customParams = params.get("customParams");
+        if (customParams instanceof Map) {
+            creator.setCustomParams(new JSONObject((Map) customParams));
+        }
+        Object landingPageType = params.get("landingPageType");
+        if (landingPageType != null) {
+            creator.setLandingPageType(((Integer) landingPageType) == 1 ? SATLandingPageType.OTHER : SATLandingPageType.INTELLIGENCE);
+        }
+        Object utm = params.get("utmProperties");
+        if (utm instanceof Map) {
+            Map utmMap = (Map) utm;
+            if (utmMap.get("source") != null) creator.setUtmSource((String) utmMap.get("source"));
+            if (utmMap.get("medium") != null) creator.setUtmMedium((String) utmMap.get("medium"));
+            if (utmMap.get("campaign") != null) creator.setUtmCampaign((String) utmMap.get("campaign"));
+            if (utmMap.get("term") != null) creator.setUtmTerm((String) utmMap.get("term"));
+            if (utmMap.get("content") != null) creator.setUtmContent((String) utmMap.get("content"));
+        }
+        creator.createSLink(mActivity, new SensorsDataCreateSLinkCallback() {
+            @Override
+            public void onReceive(final SASlinkResponse response) {
+                final Map<String, Object> info = new HashMap<>();
+                if (response != null) {
+                    info.put("statusCode", response.statusCode);
+                    info.put("message", response.message);
+                    info.put("slink", response.slink);
+                    info.put("slinkID", response.slinkID);
+                    info.put("commonRedirectURI", response.commonRedirectURI);
+                }
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        result.success(info);
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * JSONObject 转 Map，用于回传 customParams
+     */
+    private Map<String, Object> jsonToMap(JSONObject jsonObject) {
+        Map<String, Object> map = new HashMap<>();
+        Iterator<String> keys = jsonObject.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            map.put(key, jsonObject.opt(key));
+        }
+        return map;
     }
 
     private JSONObject assertProperties(Map map) {

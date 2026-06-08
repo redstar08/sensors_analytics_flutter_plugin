@@ -3,6 +3,7 @@ export 'package:sensors_analytics_flutter_plugin/sensors_autotrack_config.dart';
 
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:sensors_analytics_flutter_plugin/sensors_analytics_autotrack.dart';
 import 'package:sensors_analytics_flutter_plugin/sensors_autotrack_config.dart';
@@ -66,6 +67,148 @@ class HarmonyConfig {
       {"publicKey": publicKey, 'pkv': pkv, "maxCacheSize": maxCacheSize};
 }
 
+/// 广告（再营销）配置。用于在初始化时开启再营销能力。
+/// 对应 iOS `SAAdvertisingConfig`、Android `SAConfigOptions` 广告配置。
+/// 仅 Android / iOS 支持，Web / HarmonyOS 不支持。
+class SAAdvertisingConfig {
+  /// 广告数据接收地址（由神策广告分析后台下发，与埋点 serverUrl 不同）
+  final String serverUrl;
+
+  /// 允许直发的事件名列表
+  final List<String> events;
+
+  /// 是否开启再营销，默认 false
+  final bool enableRemarketing;
+
+  /// 延迟初始化场景下，唤起 App 的 url。SDK 初始化晚于唤起时可在此回传。
+  final String? wakeupUrl;
+
+  SAAdvertisingConfig(
+      {required this.serverUrl,
+      this.events = const [],
+      this.enableRemarketing = false,
+      this.wakeupUrl});
+
+  Map<String, dynamic> get map => {
+        "serverUrl": serverUrl,
+        "events": events,
+        "enableRemarketing": enableRemarketing,
+        if (wakeupUrl != null) "wakeupUrl": wakeupUrl,
+      };
+}
+
+/// DeepLink / 再营销初始化配置。
+/// 对应 iOS `SAConfigOptions(DeepLink)` 与 `SAConfigOptions(Advertising)`、
+/// Android `SAConfigOptions` 的广告渠道相关配置。
+/// 仅 Android / iOS 支持，Web / HarmonyOS 不支持。
+class SADeepLinkConfig {
+  /// DeepLink 中解析出来的参数是否需要保存到本地，默认 false
+  final bool enableSaveDeepLinkInfo;
+
+  /// DeepLink 中用户自定义来源渠道属性 key 值，可传多个
+  final List<String>? sourceChannels;
+
+  /// 广告相关功能自定义地址
+  final String? customADChannelURL;
+
+  /// 是否在手动埋点事件中自动添加渠道匹配信息（渠道回调事件）。
+  /// 对应 iOS / Android `SAConfigOptions.enableAutoAddChannelCallbackEvent`。默认 false。
+  final bool enableAutoAddChannelCallbackEvent;
+
+  /// 再营销 / 广告直发配置
+  final SAAdvertisingConfig? advertising;
+
+  SADeepLinkConfig(
+      {this.enableSaveDeepLinkInfo = false,
+      this.sourceChannels,
+      this.customADChannelURL,
+      this.enableAutoAddChannelCallbackEvent = false,
+      this.advertising});
+
+  Map<String, dynamic> get map => {
+        "enableSaveDeepLinkInfo": enableSaveDeepLinkInfo,
+        if (sourceChannels != null) "sourceChannels": sourceChannels,
+        if (customADChannelURL != null) "customADChannelURL": customADChannelURL,
+        "enableAutoAddChannelCallbackEvent": enableAutoAddChannelCallbackEvent,
+        if (advertising != null) "advertising": advertising!.map,
+      };
+}
+
+/// 渠道短链（SLink）创建结果。对应 iOS / Android `SASlinkResponse`。
+class SASlinkResponse {
+  /// 状态码，0 表示创建成功
+  final int statusCode;
+
+  /// 状态码对应的描述信息
+  final String? message;
+
+  /// 创建出来的 slink，可能为 null
+  final String? slink;
+
+  /// slink ID，可能为 null
+  final String? slinkID;
+
+  /// 通用兜底跳转地址，slink 创建失败时使用
+  final String? commonRedirectURI;
+
+  SASlinkResponse(
+      {this.statusCode = -1,
+      this.message,
+      this.slink,
+      this.slinkID,
+      this.commonRedirectURI});
+
+  factory SASlinkResponse.fromMap(Map map) {
+    return SASlinkResponse(
+      statusCode: (map["statusCode"] as num?)?.toInt() ?? -1,
+      message: map["message"] as String?,
+      slink: map["slink"] as String?,
+      slinkID: map["slinkID"] as String?,
+      commonRedirectURI: map["commonRedirectURI"] as String?,
+    );
+  }
+}
+
+/// DeepLink 完成回调返回的归因数据对象。
+/// 对应 iOS `SADeepLinkObject`、Android DeepLink 回调参数。
+class SADeepLinkObject {
+  /// 创建渠道链接时填写的 App 内参数
+  final String? params;
+
+  /// DeepLink 获取的归因数据，当前仅在 Deferred DeepLink 场景下存在
+  final String? adChannels;
+
+  /// DeepLink 归因数据是否获取成功
+  final bool success;
+
+  /// DeepLink 获取归因数据所用时间，单位毫秒
+  final int appAwakePassedTime;
+
+  /// 自定义参数
+  final Map<String, dynamic>? customParams;
+
+  SADeepLinkObject(
+      {this.params,
+      this.adChannels,
+      this.success = false,
+      this.appAwakePassedTime = 0,
+      this.customParams});
+
+  factory SADeepLinkObject.fromMap(Map map) {
+    return SADeepLinkObject(
+      params: map["params"] as String?,
+      adChannels: map["adChannels"] as String?,
+      success: (map["success"] as bool?) ?? false,
+      appAwakePassedTime: (map["appAwakePassedTime"] as num?)?.toInt() ?? 0,
+      customParams: (map["customParams"] as Map?)?.cast<String, dynamic>(),
+    );
+  }
+}
+
+/// DeepLink 完成回调。返回值表示页面跳转是否成功（YES/NO），
+/// 对应 iOS `setDeepLinkCompletion:` 的 `BOOL(^)(SADeepLinkObject *)`。
+typedef SADeepLinkCompletion = bool Function(SADeepLinkObject obj);
+
 // This is the official Flutter Plugin for Sensors Analytics.
 class SensorsAnalyticsFlutterPlugin {
   static const String FLUTTER_PLUGIN_VERSION = "4.2.2";
@@ -123,6 +266,7 @@ class SensorsAnalyticsFlutterPlugin {
       WebConfig? web,
       HarmonyConfig? harmony,
       SAAutoTrackConfig? autoTrackConfig,
+      SADeepLinkConfig? deepLink,
       Map? globalProperties}) async {
     Map<String, dynamic> initConfig = {
       "serverUrl": serverUrl ??
@@ -142,7 +286,8 @@ class SensorsAnalyticsFlutterPlugin {
       if (android != null) "android": android.map,
       if (ios != null) "ios": ios.map,
       if (web != null) "web": web.map,
-      if (harmony != null) "harmony": harmony.map
+      if (harmony != null) "harmony": harmony.map,
+      if (deepLink != null) "deepLink": deepLink.map
     };
 
     if (autoTrackTypes != null) {
@@ -804,6 +949,162 @@ class SensorsAnalyticsFlutterPlugin {
     } catch (e) {
       print('Error invoking trackAppInstall method: $e');
     }
+  }
+
+  /// 触发 $AppDeepLinkLaunch 事件，记录一次 DeepLink 唤起。
+  /// 通常在 App 通过 scheme / Universal Link 被唤起时调用（iOS 在
+  /// `application:openURL:`、Android 在 Activity 收到 Intent 时把 url 传入）。
+  /// 仅 Android / iOS 支持。
+  ///
+  /// [url] 唤起 App 的 DeepLink url
+  static void trackDeepLinkLaunch(String url) {
+    try {
+      _channel.invokeMethod('trackDeepLinkLaunch', [url]);
+    } catch (e) {
+      print('Error invoking trackDeepLinkLaunch method: $e');
+    }
+  }
+
+  /// 手动触发 Deferred DeepLink（延迟深度链接）请求。
+  /// 需要在获取设备权限、网络权限后调用。请求结果通过
+  /// [setDeepLinkCompletion] 注册的回调返回。
+  /// 仅 Android / iOS 支持。
+  ///
+  /// [properties] 发送请求时的自定义参数
+  static void requestDeferredDeepLink([Map<String, dynamic>? properties]) {
+    properties = properties == null ? null : {...properties};
+    _convertDateTime(properties);
+    try {
+      _channel.invokeMethod('requestDeferredDeepLink', [properties]);
+    } catch (e) {
+      print('Error invoking requestDeferredDeepLink method: $e');
+    }
+  }
+
+  /// 调用 track 接口并自动附加渠道信息（渠道事件）。
+  /// 用于广告分析中把自定义转化事件（注册/付费/留存等）带上渠道归因属性上报。
+  /// 仅 Android / iOS 支持。
+  ///
+  /// [eventName] 事件名
+  /// [properties] 事件属性
+  static void trackChannelEvent(String eventName,
+      [Map<String, dynamic>? properties]) {
+    properties = properties == null ? null : {...properties};
+    _convertDateTime(properties);
+    _setupLibPluginVersion(properties);
+    try {
+      _channel.invokeMethod('trackChannelEvent', [eventName, properties]);
+    } catch (e) {
+      print('Error invoking trackChannelEvent method: $e');
+    }
+  }
+
+  /// 创建渠道推广短链（SLink）。结果通过返回的 Future 异步返回。
+  /// 仅 Android / iOS 支持。
+  ///
+  /// [templateId] slink 模板 ID
+  /// [channelName] 渠道名
+  /// [commonRedirectURI] 通用兜底跳转地址
+  /// [accessToken] 访问令牌
+  /// [name] slink 名称
+  /// [uriSchemeSuffix] scheme 后缀，如 "11/8A/X"
+  /// [redirectURLOnOtherDevice] 在非移动端（如 PC）打开时的跳转地址
+  /// [routeParam] 路由参数，如 "a=123&b=test"
+  /// [customParams] 自定义参数
+  /// [utmProperties] utm 属性，支持 source/medium/campaign/term/content
+  /// [landingPageType] 落地页类型，0=intelligence，1=other
+  static Future<SASlinkResponse?> createSLink(
+      {required String templateId,
+      required String channelName,
+      required String commonRedirectURI,
+      required String accessToken,
+      String? name,
+      String? uriSchemeSuffix,
+      String? redirectURLOnOtherDevice,
+      String? routeParam,
+      Map<String, dynamic>? customParams,
+      Map<String, String>? utmProperties,
+      int? landingPageType}) async {
+    if (kIsWeb) {
+      return null;
+    }
+    Map<String, dynamic> params = {
+      "templateId": templateId,
+      "channelName": channelName,
+      "commonRedirectURI": commonRedirectURI,
+      "accessToken": accessToken,
+      if (name != null) "name": name,
+      if (uriSchemeSuffix != null) "uriSchemeSuffix": uriSchemeSuffix,
+      if (redirectURLOnOtherDevice != null)
+        "redirectURLOnOtherDevice": redirectURLOnOtherDevice,
+      if (routeParam != null) "routeParam": routeParam,
+      if (customParams != null) "customParams": customParams,
+      if (utmProperties != null) "utmProperties": utmProperties,
+      if (landingPageType != null) "landingPageType": landingPageType,
+    };
+    try {
+      final result = await _channel.invokeMethod('createSLink', [params]);
+      if (result is Map) {
+        return SASlinkResponse.fromMap(result);
+      }
+      return null;
+    } catch (e) {
+      print('Error invoking createSLink method: $e');
+      return null;
+    }
+  }
+
+  static SADeepLinkCompletion? _deepLinkCompletion;
+  static bool _hasSetupInboundHandler = false;
+
+  /// 设置 DeepLink 完成回调，同时支持 DeepLink 与 Deferred DeepLink 场景。
+  /// 回调里可拿到归因数据（params / adChannels / clickid 等自定义参数）。
+  /// 回调返回值表示页面跳转是否成功（对应 iOS `BOOL(^)(SADeepLinkObject *)`）。
+  /// 仅 Android / iOS 支持。
+  ///
+  /// 使用示例：
+  /// ```
+  /// SensorsAnalyticsFlutterPlugin.setDeepLinkCompletion((obj) {
+  ///   print('deeplink params=${obj.params}, success=${obj.success}');
+  ///   return true;
+  /// });
+  /// ```
+  static void setDeepLinkCompletion(SADeepLinkCompletion callback) {
+    if (kIsWeb) {
+      return;
+    }
+    _deepLinkCompletion = callback;
+    _setupInboundHandler();
+    try {
+      _channel.invokeMethod('setDeepLinkCompletion');
+    } catch (e) {
+      print('Error invoking setDeepLinkCompletion method: $e');
+    }
+  }
+
+  /// 懒注册 native -> Dart 的反向调用 handler，仅在需要回调时设置一次。
+  static void _setupInboundHandler() {
+    if (_hasSetupInboundHandler) {
+      return;
+    }
+    _hasSetupInboundHandler = true;
+    _channel.setMethodCallHandler((MethodCall call) async {
+      switch (call.method) {
+        case 'onDeepLinkComplete':
+          final completion = _deepLinkCompletion;
+          if (completion != null && call.arguments is Map) {
+            try {
+              return completion(
+                  SADeepLinkObject.fromMap(call.arguments as Map));
+            } catch (e) {
+              print('Error in deepLinkCompletion callback: $e');
+            }
+          }
+          return false;
+        default:
+          return null;
+      }
+    });
   }
 
   /// 将所有本地缓存的日志发送到 Sensors Analytics.

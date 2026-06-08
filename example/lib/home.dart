@@ -57,6 +57,45 @@ class _HomeState extends State<Home> {
             },
           ),
           ListTile(
+            leading: Icon(Icons.link),
+            title: Text('DeepLink 唤起 trackDeepLinkLaunch'),
+            onTap: () {
+              SensorsAnalyticsFlutterPlugin.trackDeepLinkLaunch(
+                  'https://example.com/sa?sat_cid=test_clickid_123&channel=demo');
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.cloud_download),
+            title: Text('请求 Deferred DeepLink requestDeferredDeepLink'),
+            onTap: () {
+              SensorsAnalyticsFlutterPlugin.requestDeferredDeepLink(
+                  {'custom': 'demo'});
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.campaign),
+            title: Text('渠道事件 trackChannelEvent'),
+            onTap: () {
+              SensorsAnalyticsFlutterPlugin.trackChannelEvent(
+                  'RegisterChannelEvent', {'from': 'demo'});
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.share),
+            title: Text('创建渠道短链 createSLink'),
+            onTap: () async {
+              final resp = await SensorsAnalyticsFlutterPlugin.createSLink(
+                templateId: 'demo_template',
+                channelName: 'demo_channel',
+                commonRedirectURI: 'https://example.com/fallback',
+                accessToken: 'demo_token',
+                utmProperties: {'source': 'demo', 'medium': 'app'},
+              );
+              print(
+                  '[SLink] statusCode=${resp?.statusCode}, slink=${resp?.slink}, message=${resp?.message}');
+            },
+          ),
+          ListTile(
             leading: Icon(Icons.event),
             title: Text('追踪事件 track'),
             onTap: () {
